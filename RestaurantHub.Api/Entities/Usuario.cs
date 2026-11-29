@@ -8,6 +8,7 @@ public class Usuario
     public string Nombre { get; set; } = string.Empty;
     public string Apellidos { get; set; } = string.Empty;
     public string Correo { get; set; } = string.Empty;
+    [System.Text.Json.Serialization.JsonIgnore]
     public string Password { get; set; } = string.Empty;
     public string Rol { get; set; } = "Mesero";
     public bool Activo { get; set; } = true;
