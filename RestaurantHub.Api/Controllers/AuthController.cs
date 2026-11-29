@@ -25,7 +25,7 @@ public class AuthController : ControllerBase
         Console.Write("Entro al login");
         var usuario = await _context.Usuarios
             .FirstOrDefaultAsync(u => u.Correo == dto.Correo);
-        if (usuario == null)
+        if (usuario == null || !usuario.Activo)
             return Unauthorized("Correo o contraseña incorrectos.");
         if (!BCrypt.Net.BCrypt.Verify(dto.Password, usuario.Password))
             return Unauthorized("Correo o contraseña incorrectos.");
