@@ -53,7 +53,8 @@ const guardarUsuario = async (usuario)=>{
            usuario
        );
    }catch(error){
-       console.error(error);
+       setErrorReset("No se pudo guardar el cambio. Revisá tus permisos.");
+       await cargarUsuarios();
    }
 }
 
