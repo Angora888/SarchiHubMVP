@@ -4,6 +4,7 @@ import api from "../services/api";
 function UsuarioForm() {
    const navigate = useNavigate();
    const [restaurantes, setRestaurantes] = useState([]);
+   const [errorGuardar, setErrorGuardar] = useState("");
    const [usuario, setUsuario] = useState({
        nombre: "",
        correo: "",
@@ -32,10 +33,11 @@ function UsuarioForm() {
    const guardar = async (e) => {
        e.preventDefault();
        try {
-           await api.post("/Usuarios", usuario);
+           setErrorGuardar("");
+           await api.post("/Usuarios", { ...usuario, restaurantId: Number(usuario.restaurantId) });
            navigate("/usuarios");
        } catch (error) {
-           console.error(error);
+           setErrorGuardar("No se pudo crear el usuario. Revisá los datos y tus permisos.");
        }
    };
    return (
@@ -46,6 +48,7 @@ function UsuarioForm() {
 <div className="card shadow border-0 rounded-4">
 <div className="card-body">
 <form onSubmit={guardar}>
+{errorGuardar && <div className="alert alert-danger" role="alert">{errorGuardar}</div>}
 <div className="mb-3">
 <label className="form-label">
                                Nombre
