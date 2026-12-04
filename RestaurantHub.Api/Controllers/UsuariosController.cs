@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using RestaurantHub.Api.Data;
 using RestaurantHub.Api.DTOs;
 using RestaurantHub.Api.Models;
-using System.Security.Claims;
+using RestaurantHub.Api.Services;
 
 namespace RestaurantHub.Api.Controllers;
 
@@ -14,23 +14,15 @@ namespace RestaurantHub.Api.Controllers;
 public class UsuariosController : ControllerBase
 {
     private readonly RestaurantHubContext _context;
-    private readonly IConfiguration _configuration;
-    public UsuariosController(RestaurantHubContext context, IConfiguration configuration)
+    private readonly TenantAccessService _access;
+    public UsuariosController(RestaurantHubContext context, TenantAccessService access)
     {
         _context = context;
-        _configuration = configuration;
+        _access = access;
     }
 
-    // Global administration is explicitly provisioned by trusted server configuration.
-    private async Task<Usuario?> Actor() =>
-        int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id)
-        && int.TryParse(User.FindFirst("RestaurantId")?.Value, out var tenant)
-        ? await _context.Usuarios.AsNoTracking().FirstOrDefaultAsync(u =>
-            u.Id == id && u.RestaurantId == tenant && u.Activo && u.Rol == "Admin")
-        : null;
-
-    private bool Global(Usuario actor) =>
-        (_configuration.GetSection("Security:PlatformAdminUserIds").Get<int[]>() ?? Array.Empty<int>()).Contains(actor.Id);
+    private Task<Usuario?> Actor() => _access.GetAdminAsync(User);
+    private bool Global(Usuario actor) => _access.IsPlatformAdmin(actor);
 
     private static bool ValidRole(string role) => role is "Admin" or "Cliente" or "Mesero";
     private static object Safe(Usuario u) => new { u.Id, u.Nombre, u.Apellidos, u.Correo, u.Rol, u.RestaurantId, u.Activo };
