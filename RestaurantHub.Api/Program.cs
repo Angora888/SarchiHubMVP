@@ -23,6 +23,7 @@ builder.Services.AddDbContext<RestaurantHubContext>(options =>
        builder.Configuration.GetConnectionString("DefaultConnection")));
 builder.Services.AddDbContext<DirectoryDbContext>(options =>
    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
+builder.Services.AddScoped<RestaurantHub.Api.Services.TenantAccessService>();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
