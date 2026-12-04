@@ -2,6 +2,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using RestaurantHub.Api.Data;
+using RestaurantHub.Api.Services;
 using RestaurantHub.Core.Entities;
 namespace RestaurantHub.Api.Controllers;
 
@@ -11,9 +12,11 @@ namespace RestaurantHub.Api.Controllers;
 public class RestaurantsController : ControllerBase
 {
     private readonly RestaurantHubContext _context;
-    public RestaurantsController(RestaurantHubContext context)
+    private readonly TenantAccessService _access;
+    public RestaurantsController(RestaurantHubContext context, TenantAccessService access)
     {
         _context = context;
+        _access = access;
     }
     [HttpGet]
     public async Task<ActionResult<IEnumerable<Restaurant>>> GetRestaurants()
@@ -21,10 +24,15 @@ public class RestaurantsController : ControllerBase
         return await _context.Restaurants.ToListAsync();
     }
 
+    public record RestaurantInput(string Name, string? Description, string? Phone, string? Email, string? Address, bool Active = true, string? PublicId = null, bool PermitirPedidosOnline = true);
     [HttpPost]
-    [Authorize]
-    public async Task<ActionResult<Restaurant>> CreateRestaurant(Restaurant restaurant)
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<Restaurant>> CreateRestaurant(RestaurantInput dto)
     {
+        var actor = await _access.GetAdminAsync(User);
+        if (actor == null || !_access.IsPlatformAdmin(actor)) return Forbid();
+        if (string.IsNullOrWhiteSpace(dto.Name)) return BadRequest("Nombre requerido.");
+        var restaurant = new Restaurant { Name = dto.Name, Description = dto.Description ?? "", Phone = dto.Phone ?? "", Email = dto.Email ?? "", Address = dto.Address ?? "", Active = dto.Active, PublicId = dto.PublicId ?? "", PermitirPedidosOnline = dto.PermitirPedidosOnline };
         _context.Restaurants.Add(restaurant);
         await _context.SaveChangesAsync();
         return CreatedAtAction(
@@ -45,33 +53,36 @@ public class RestaurantsController : ControllerBase
     }
 
     [HttpPut("{id}")]
-    [Authorize]
-    public async Task<IActionResult> UpdateRestaurant(int id, Restaurant restaurant)
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> UpdateRestaurant(int id, RestaurantInput dto)
     {
-        if (id != restaurant.Id)
+        var actor = await _access.GetAdminAsync(User);
+        if (actor == null || !_access.CanManage(actor, id)) return Forbid();
+        var restaurant = await _context.Restaurants.FindAsync(id);
+        if (restaurant == null) return NotFound();
+        if (string.IsNullOrWhiteSpace(dto.Name)) return BadRequest("Nombre requerido.");
+        restaurant.Name = dto.Name;
+        restaurant.Description = dto.Description ?? "";
+        restaurant.Phone = dto.Phone ?? "";
+        restaurant.Email = dto.Email ?? "";
+        restaurant.Address = dto.Address ?? "";
+        if (_access.IsPlatformAdmin(actor))
         {
-            return BadRequest();
+            restaurant.Active = dto.Active;
+            if (dto.PublicId != null) restaurant.PublicId = dto.PublicId;
         }
-        _context.Entry(restaurant).State = EntityState.Modified;
-        try
-        {
-            await _context.SaveChangesAsync();
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            if (!RestaurantExists(id))
-                return NotFound();
-            throw;
-        }
+        await _context.SaveChangesAsync();
         return NoContent();
     }
 
     [HttpPut("configuracion/pedidos-online")]
-    [Authorize]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> ActualizarPedidosOnline(
     [FromBody] ActualizarPedidosOnlineDto dto)
     {
-        var restaurantId = ObtenerRestaurantId();
+        var actor = await _access.GetAdminAsync(User);
+        if (actor == null) return Forbid();
+        var restaurantId = actor.RestaurantId;
 
         var restaurant = await _context.Restaurants
             .FirstOrDefaultAsync(r =>
@@ -99,10 +110,12 @@ public class RestaurantsController : ControllerBase
     }
 
     [HttpGet("configuracion")]
-    [Authorize]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> ObtenerConfiguracion()
     {
-        var restaurantId = ObtenerRestaurantId();
+        var actor = await _access.GetAdminAsync(User);
+        if (actor == null) return Forbid();
+        var restaurantId = actor.RestaurantId;
 
         var restaurant = await _context.Restaurants
             .Where(r => r.Id == restaurantId)
@@ -125,54 +138,38 @@ public class RestaurantsController : ControllerBase
         return Ok(restaurant);
     }
 
-    private int ObtenerRestaurantId()
-    {
-        if (!User.Identity?.IsAuthenticated ?? true)
-        {
-            throw new UnauthorizedAccessException("El usuario no está autenticado.");
-        }
-        var claimRestaurant = User.FindFirst("RestaurantId");
-        if (claimRestaurant == null)
-        {
-            throw new UnauthorizedAccessException(
-                "El token no contiene el claim RestaurantId.");
-        }
-        if (!int.TryParse(claimRestaurant.Value, out var restaurantId))
-        {
-            throw new Exception(
-                $"RestaurantId inválido: {claimRestaurant.Value}");
-        }
-        return restaurantId;
-    }
-
-    private bool RestaurantExists(int id)
-    {
-        return _context.Restaurants.Any(e => e.Id == id);
-    }
-
     [HttpDelete("{id}")]
-    [Authorize]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> DeleteRestaurant(int id)
     {
+        var actor = await _access.GetAdminAsync(User);
+        if (actor == null || !_access.IsPlatformAdmin(actor)) return Forbid();
         var restaurant = await _context.Restaurants.FindAsync(id);
         if (restaurant == null)
             return NotFound();
-        _context.Restaurants.Remove(restaurant);
+        // Preserve historical orders and related records.
+        restaurant.Active = false;
+        restaurant.PermitirPedidosOnline = false;
         await _context.SaveChangesAsync();
         return NoContent();
     }
 
     [HttpPost("{id}/image")]
-    [Authorize]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> UploadImage(
    int id,
    IFormFile file)
     {
+        var actor = await _access.GetAdminAsync(User);
+        if (actor == null || !_access.CanManage(actor, id)) return Forbid();
         var restaurant = await _context.Restaurants.FindAsync(id);
         if (restaurant == null)
             return NotFound();
-        if (file == null || file.Length == 0)
-            return BadRequest();
+        if (file == null || file.Length == 0 || file.Length > 5 * 1024 * 1024)
+            return BadRequest("Imagen requerida, máximo 5 MB.");
+        var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
+        if (extension is not (".jpg" or ".jpeg" or ".png" or ".webp"))
+            return BadRequest("Formato de imagen no permitido.");
         var folder = Path.Combine(
             Directory.GetCurrentDirectory(),
             "wwwroot",
